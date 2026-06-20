@@ -54,7 +54,12 @@ impl Bvh {
         let k1 = NUM_BINS as Real * (1.0 - BIN_EPSILON) / (bins_range[1] - bins_range[0]);
         let k0 = bins_range[0];
         for leaf in &*leaves {
-            let bin_id = (k1 * (leaf.center()[bins_axis] - k0)) as usize;
+            // DCL: clamp to a valid bin. When the centroids are (near-)degenerate
+            // on `bins_axis` (zero/denormal range, or NaN/inf coords), `k1` blows
+            // up and the product can reach `NUM_BINS` (or wrap), so the unclamped
+            // cast indexes `bins[NUM_BINS]` and panics. Real Draco scenes produce
+            // such flat collider sets; clamp instead of crashing.
+            let bin_id = ((k1 * (leaf.center()[bins_axis] - k0)) as usize).min(NUM_BINS - 1);
             let bin = &mut bins[bin_id];
             bin.aabb.merge(&leaf.aabb());
             bin.leaf_count += 1;
@@ -102,7 +107,8 @@ impl Bvh {
             // TODO PERF: try with using teh leaves_tmp instead of in-place sorting.
             let bin = |leaves: &mut [BvhNode], id: usize| {
                 let node = &leaves[id];
-                (k1 * (node.center()[bins_axis] - k0)) as usize
+                // DCL: clamp to match the binning above (see comment there).
+                ((k1 * (node.center()[bins_axis] - k0)) as usize).min(NUM_BINS - 1)
             };
 
             let mut left_id = 0;
